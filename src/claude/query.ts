@@ -7,6 +7,7 @@
  * mapping can be unit-tested without spawning an agent.
  */
 
+import { statSync } from "node:fs";
 import { getSessionInfo, listSessions, query, type SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionCatalog, StoredSessionInfo } from "../types/index.js";
 import type {
@@ -36,6 +37,25 @@ export function buildQueryOptions(
   return options;
 }
 
+/** 先檢查工作目錄，避免 SDK 將 cwd 的 ENOENT 誤報為執行檔無法啟動。 */
+export function validateWorkingDirectory(cwd: unknown): void {
+  if (typeof cwd !== "string" || cwd.trim() === "") {
+    throw new Error("Claude working directory is required. Check CLAUDE_SLACK_WORKDIR or /cwd.");
+  }
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(cwd);
+  } catch (cause) {
+    throw new Error(
+      `Claude working directory does not exist or cannot be accessed: ${cwd}. Check CLAUDE_SLACK_WORKDIR or /cwd.`,
+      { cause },
+    );
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`Claude working directory is not a directory: ${cwd}. Check CLAUDE_SLACK_WORKDIR or /cwd.`);
+  }
+}
+
 /** Wrap a line of text as a user turn for the SDK's streaming prompt input. */
 export function toUserTurn(text: string): UserTurn {
   return {
@@ -57,6 +77,7 @@ export function createQueryFactory(): (
   params: { prompt: AsyncIterable<UserTurn>; options: Record<string, unknown> },
 ) => QueryLike {
   return ({ prompt, options }) => {
+    validateWorkingDirectory(options.cwd);
     const q = query({
       prompt: prompt as AsyncIterable<never>,
       options: options as never,
