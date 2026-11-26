@@ -246,6 +246,26 @@ describe("Bridge — turn lifecycle", () => {
     expect(h.last("updateMessage")?.text).toContain("world");
   });
 
+  it("continues an over-long answer in follow-up messages instead of truncating", async () => {
+    const h = makeHarness();
+    const p = h.bridge.handleMessage(msg());
+    await h.flush();
+    const para = "x".repeat(3000);
+    await h.emit(KEY, { type: "text", text: `${para}
+
+${para}
+
+END`, delta: false });
+    await h.emit(KEY, { type: "result", sessionId: "s", isError: false, result: "" });
+    await p;
+
+    const sent = [...h.calls.postMessage, ...h.calls.updateMessage].map((c) => c.text);
+    for (const text of sent) expect(text.length).toBeLessThanOrEqual(3900);
+    expect(h.calls.postMessage).toHaveLength(2);
+    expect(h.calls.updateMessage[0]?.ts).toBe("1000.0001");
+    expect(h.calls.postMessage[1]?.text).toContain("END");
+  });
+
   it("reuses the same session for a reply in the same thread", async () => {
     const h = makeHarness();
     const first = h.bridge.handleMessage(msg());
@@ -351,13 +371,15 @@ describe("Bridge — streaming throttle", () => {
     expect(h.last("updateMessage")?.text).toContain("final words");
   });
 
-  it("updates immediately on a tool call even inside the throttle window", async () => {
+  it("shows tool progress without tool details, even inside the throttle window", async () => {
     const h = makeHarness({ editIntervalMs: 10_000 });
     h.setClock(0);
     const p = h.bridge.handleMessage(msg());
     await h.flush();
     await h.emit(KEY, { type: "tool", activity: { name: "Bash", input: { command: "ls" } } });
-    expect(h.last("updateMessage")?.text ?? h.calls.postMessage.at(-1)?.text ?? "").toContain("Bash");
+    const shown = h.last("updateMessage")?.text ?? h.calls.postMessage.at(-1)?.text ?? "";
+    expect(shown).toContain("1 tool calls");
+    expect(shown).not.toContain("Bash");
     await h.emit(KEY, { type: "result", sessionId: "s", isError: false, result: "" });
     await p;
   });

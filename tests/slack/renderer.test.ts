@@ -56,22 +56,30 @@ describe("TurnTranscript", () => {
     expect(t.render().text).toBe("part one\n\npart two");
   });
 
-  it("renders tool activity as a single line and counts it", () => {
+  it("counts tool calls but drops them and the narration before them", () => {
     const t = new TurnTranscript();
     t.apply(text("let me look"));
     t.apply(tool("Read", { file_path: "/etc/hosts" }));
     const view = t.render();
     expect(view.toolCount).toBe(1);
-    expect(view.text).toContain("Read");
-    expect(view.text).toContain("/etc/hosts");
+    expect(view.text).toBe("");
   });
 
-  it("summarises a tool call compactly without dumping whole inputs", () => {
+  it("keeps only the final answer after the last tool call", () => {
     const t = new TurnTranscript();
-    t.apply(tool("Bash", { command: "printf '%s' " + "x".repeat(400) }));
-    const line = t.render().text;
-    expect(line.length).toBeLessThan(200);
-    expect(line).toContain("Bash");
+    t.apply(text("step one"));
+    t.apply(tool("Bash", { command: "ls" }));
+    t.apply(text("step two"));
+    t.apply(tool("Read", { file_path: "a" }));
+    t.apply(text("summary"));
+    expect(t.render().text).toBe("summary");
+  });
+
+  it("prefers the result field as the authoritative summary", () => {
+    const t = new TurnTranscript();
+    t.apply(text("draft"));
+    t.apply(result({ result: "final summary" }));
+    expect(t.render().text).toBe("final summary");
   });
 
   it("ignores thinking blocks by default", () => {
@@ -109,7 +117,7 @@ describe("TurnTranscript", () => {
 describe("renderTurn", () => {
   it("renders a whole event list in one pass", () => {
     const view = renderTurn([text("hi"), tool("Bash", { command: "ls" }), result()]);
-    expect(view.text).toContain("hi");
+    expect(view.text).toBe("");
     expect(view.toolCount).toBe(1);
     expect(view.isError).toBe(false);
   });

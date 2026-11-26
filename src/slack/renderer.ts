@@ -6,17 +6,20 @@
  * exactly one message to show for it (one that gets edited in place), so this
  * module folds that event stream into a single body of text.
  *
+ * Slack 只收「總結」：每次工具呼叫都會清掉之前的過程敘述，也不列出工具細節，
+ * 所以留下來的只有最後一次工具呼叫之後的文字，也就是 Claude 的最終回答。
+ *
  * The subtlety worth naming: when partial messages are enabled the SDK emits
  * the same sentence twice — once as `text_delta`s and once as a complete
  * block. Naively appending both duplicates every paragraph, so a final block
  * *replaces* the live buffer it completes rather than following it.
  */
 
-import type { SessionEvent, ToolActivity } from "../types/index.js";
-import { formatToolActivity, toSlackMrkdwn, truncate } from "./formatting.js";
+import type { SessionEvent } from "../types/index.js";
+import { toSlackMrkdwn, truncate } from "./formatting.js";
 
-/** Default cap for a rendered body, comfortably inside Slack's limits. */
-export const DEFAULT_MAX_CHARS = 12_000;
+/** 單則 Slack 訊息的字數上限：chat.update 超過約 4000 字會回 msg_too_long，超出的部分由 bridge 續貼新訊息。 */
+export const DEFAULT_MAX_CHARS = 3_900;
 
 export interface TurnView {
   /** Slack mrkdwn body. */
@@ -46,13 +49,10 @@ export class TurnTranscript {
         break;
       }
       case "tool": {
-        // Keep prose that streamed before the call, in order.
-        if (this.live !== undefined) {
-          this.push(this.live);
-          this.live = undefined;
-        }
+        // 工具呼叫前的文字只是執行過程的敘述，不是總結，丟掉。
+        this.committed.length = 0;
+        this.live = undefined;
         this.tools += 1;
-        this.push(formatToolActivity(event.activity));
         break;
       }
       case "error": {
@@ -64,8 +64,10 @@ export class TurnTranscript {
         if (event.isError) {
           this.errored = true;
           this.push(event.result);
-        } else if (event.result !== "" && this.committed.length === 0) {
-          // Some turns answer entirely in the result field.
+        } else if (event.result !== "") {
+          // result 是這回合最終回答的權威版本，直接取代累積的文字。
+          this.committed.length = 0;
+          this.live = undefined;
           this.push(event.result);
         }
         break;
@@ -97,9 +99,4 @@ export function renderTurn(events: SessionEvent[], opts: { maxChars?: number } =
   const transcript = new TurnTranscript();
   for (const event of events) transcript.apply(event);
   return transcript.render(opts.maxChars ?? DEFAULT_MAX_CHARS);
-}
-
-/** Convenience: a one-line description of a tool call, for progress notes. */
-export function describeTool(activity: ToolActivity): string {
-  return formatToolActivity(activity);
 }

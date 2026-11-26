@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatToolActivity,
   splitMessage,
   toSlackMrkdwn,
   truncate,
@@ -68,27 +67,15 @@ describe("toSlackMrkdwn", () => {
   });
 });
 
-describe("formatToolActivity", () => {
-  it("renders the tool name in inline code", () => {
-    expect(formatToolActivity({ name: "Read", input: {} })).toBe("🔧 `Read`");
-  });
-
-  it("renders a short summary of the arguments", () => {
-    const out = formatToolActivity({ name: "Bash", input: { command: "ls -la" } });
-    expect(out).toContain("🔧 `Bash`");
-    expect(out).toContain("command=ls -la");
-  });
-
-  it("truncates long argument values", () => {
-    const long = "x".repeat(500);
-    const out = formatToolActivity({ name: "Bash", input: { command: long } });
-    expect(out.length).toBeLessThan(200);
-  });
-});
-
 describe("splitMessage", () => {
   it("returns short text as a single chunk", () => {
     expect(splitMessage("hello", 100)).toEqual(["hello"]);
+  });
+
+  it("hard-wraps a single line longer than the limit", () => {
+    const chunks = splitMessage("a".repeat(250), 100);
+    expect(chunks.join("")).toBe("a".repeat(250));
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(100);
   });
 
   it("splits long text so no chunk exceeds the limit", () => {

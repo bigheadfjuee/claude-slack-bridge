@@ -6,8 +6,6 @@
  * split long answers into Slack-sized chunks without breaking fences.
  */
 
-import type { ToolActivity } from "../types/index.js";
-
 /** Hard cap Slack accepts for a single text block. */
 export const SLACK_TEXT_LIMIT = 2900;
 
@@ -59,19 +57,6 @@ export function toSlackMrkdwn(markdown: string): string {
   return parts.join("");
 }
 
-/** Render a single tool invocation as a one-line Slack status. */
-export function formatToolActivity(activity: ToolActivity, limit = 160): string {
-  const head = `🔧 \`${activity.name}\``;
-  const entries = Object.entries(activity.input ?? {});
-  if (entries.length === 0) return head;
-  const parts = entries.map(([key, value]) => {
-    const rendered =
-      typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-    return `${key}=${truncate(rendered.replace(/\s+/g, " ").trim(), 60)}`;
-  });
-  return truncate(`${head} ${parts.join(", ")}`, limit);
-}
-
 /**
  * Split a long message into Slack-sized chunks.
  *
@@ -81,7 +66,8 @@ export function formatToolActivity(activity: ToolActivity, limit = 160): string 
  */
 export function splitMessage(text: string, limit = SLACK_TEXT_LIMIT): string[] {
   if (text.length <= limit) return [text];
-  const lines = text.split("\n");
+  // 單行超長（例如壓縮過的 JSON）先硬切，否則 chunk 仍會超過上限。
+  const lines = text.split("\n").flatMap((line) => line.match(new RegExp(`.{1,${limit}}`, "g")) ?? [""]);
   const chunks: string[] = [];
   let current = "";
   let fence: string | null = null;

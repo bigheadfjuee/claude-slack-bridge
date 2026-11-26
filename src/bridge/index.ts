@@ -41,7 +41,8 @@ import {
   resolvedApprovalBlocks,
   storedSessionListBlocks,
 } from "../slack/blocks.js";
-import { TurnTranscript } from "../slack/renderer.js";
+import { splitMessage } from "../slack/formatting.js";
+import { DEFAULT_MAX_CHARS, TurnTranscript } from "../slack/renderer.js";
 import type {
   PermissionDecision,
   PermissionMode,
@@ -113,9 +114,9 @@ interface TurnHandle {
   channel: string;
   threadTs: string;
   transcript: TurnTranscript;
-  slackTs?: string;
+  /** 這個回合貼出的 Slack 訊息，依序對應回覆的每一段。 */
+  messages: { ts: string; text: string }[];
   lastEditAt: number;
-  lastRendered: string;
   finalised: boolean;
 }
 
@@ -301,8 +302,8 @@ export class Bridge {
         channel: ctx.channel,
         threadTs: ctx.threadTs,
         transcript: new TurnTranscript(),
+        messages: [],
         lastEditAt: 0,
-        lastRendered: "",
         finalised: false,
       };
       this.handles.set(ctx.key, handle);
@@ -361,46 +362,51 @@ export class Bridge {
     }
   }
 
-  /** Post or edit the turn's Slack message, subject to the throttle. */
+  /** Post or edit the turn's Slack messages, subject to the throttle. */
   private async flush(handle: TurnHandle, force: boolean): Promise<void> {
-    const view = handle.transcript.render();
-    const text = view.text.trim() === "" ? "_(working…)_" : view.text;
-    if (handle.slackTs === undefined) {
-      // First write of the turn: post immediately, so the user sees that
-      // Claude picked the message up before the first token arrives.
-      handle.slackTs = await this.deps.slack.postMessage({
-        channel: handle.channel,
-        threadTs: handle.threadTs,
-        text,
-      });
-      handle.lastRendered = text;
-      handle.lastEditAt = this.now();
-      return;
-    }
-    if (!force && this.now() - handle.lastEditAt < this.editIntervalMs) return;
-    if (text === handle.lastRendered) return;
-    await this.deps.slack.updateMessage({ channel: handle.channel, ts: handle.slackTs, text });
-    handle.lastRendered = text;
-    handle.lastEditAt = this.now();
+    // 第一次寫入不受節流：讓使用者在第一個 token 前就看到 Claude 接手了。
+    if (handle.messages.length > 0 && !force && this.now() - handle.lastEditAt < this.editIntervalMs) return;
+    await this.sync(handle, true);
   }
 
   /** Guarantee a final, untruncated-by-throttle update. */
   private async finalise(handle: TurnHandle): Promise<void> {
     if (handle.finalised) return;
     handle.finalised = true;
-    const view = handle.transcript.render();
-    const text = view.text.trim() === "" ? "_(no output)_" : view.text;
-    if (handle.slackTs === undefined) {
-      handle.slackTs = await this.deps.slack.postMessage({
-        channel: handle.channel,
-        threadTs: handle.threadTs,
-        text,
-      });
-    } else {
-      await this.deps.slack.updateMessage({  channel: handle.channel, ts: handle.slackTs, text });
+    await this.sync(handle, false);
+  }
+
+  /**
+   * 把整段回覆切成 Slack 能收的大小：已貼出的段落原地編輯，多出來的段落續貼新訊息。
+   * ponytail: 段數變少時，多出的舊訊息不刪（transcript 幾乎只會增長）；真遇到再接 chat.delete。
+   */
+  private async sync(handle: TurnHandle, working: boolean): Promise<void> {
+    const { text, toolCount } = handle.transcript.render(Number.POSITIVE_INFINITY);
+    // 執行中只顯示進度（工具呼叫次數），不顯示細節。
+    const placeholder = !working
+      ? "_(no output)_"
+      : toolCount > 0
+        ? `_(working… ${toolCount} tool calls)_`
+        : "_(working…)_";
+    const parts = text.trim() === "" ? [placeholder] : splitMessage(text, DEFAULT_MAX_CHARS);
+    let changed = false;
+    for (const [i, part] of parts.entries()) {
+      const sent = handle.messages[i];
+      if (sent === undefined) {
+        const ts = await this.deps.slack.postMessage({
+          channel: handle.channel,
+          threadTs: handle.threadTs,
+          text: part,
+        });
+        handle.messages.push({ ts, text: part });
+        changed = true;
+      } else if (sent.text !== part) {
+        await this.deps.slack.updateMessage({ channel: handle.channel, ts: sent.ts, text: part });
+        sent.text = part;
+        changed = true;
+      }
     }
-    handle.lastRendered = text;
-    handle.lastEditAt = this.now();
+    if (changed) handle.lastEditAt = this.now();
   }
 
   /**
@@ -788,10 +794,11 @@ export class Bridge {
     const message = error instanceof Error ? error.message : String(error);
     const text = `:warning: Could not run Claude: ${message}`;
     try {
-      if (handle?.slackTs !== undefined) {
+      const last = handle?.messages.at(-1);
+      if (handle !== undefined && last !== undefined) {
         await this.deps.slack.updateMessage({
           channel: handle.channel,
-          ts: handle.slackTs,
+          ts: last.ts,
           text,
         });
         handle.finalised = true;

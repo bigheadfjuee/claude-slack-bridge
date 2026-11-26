@@ -44,7 +44,8 @@ export function createSlackApp(botToken: string, appToken: string): { app: App; 
     process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
   const dispatcher = proxied ? new EnvHttpProxyAgent({ allowH2: false }) : undefined;
   if (dispatcher) setGlobalDispatcher(dispatcher);
-  const app = new App({ token: botToken, receiver: new SocketModeReceiver({ appToken, dispatcher }) });
+  // proxy 下 pong 常超過預設 5 秒，放寬避免反覆重連。
+  const app = new App({ token: botToken, receiver: new SocketModeReceiver({ appToken, dispatcher, clientPingTimeout: 30_000 }) });
 
   // The four WebClient calls we need, behind the interface the bridge expects.
   const web: SlackWebLike = {
