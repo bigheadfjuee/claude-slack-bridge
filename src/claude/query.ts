@@ -3,7 +3,7 @@
  *
  * Everything else in the codebase depends on the small `QueryLike` interface
  * from `session.ts`, which keeps the SDK — a moving target — behind a single
- * adapter. `buildQueryOptions` and `toUserTurn` are exported separately so the
+ * adapter. `toUserTurn` is exported separately so the
  * mapping can be unit-tested without spawning an agent.
  */
 
@@ -11,31 +11,9 @@ import { statSync } from "node:fs";
 import { getSessionInfo, listSessions, query, type SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionCatalog, StoredSessionInfo } from "../types/index.js";
 import type {
-  ClaudeSessionOptions,
-  PermissionHandler,
   QueryLike,
   UserTurn,
 } from "./session.js";
-
-/** Map a session spec onto the SDK's options object. */
-export function buildQueryOptions(
-  spec: ClaudeSessionOptions,
-  canUseTool?: PermissionHandler,
-): Record<string, unknown> {
-  const options: Record<string, unknown> = {
-    cwd: spec.cwd,
-    permissionMode: spec.permissionMode ?? "default",
-    includePartialMessages: true,
-  };
-  if (spec.model !== undefined) options.model = spec.model;
-  if (spec.resume !== undefined) {
-    options.resume = spec.resume;
-    if (spec.forkSession === true) options.forkSession = true;
-  }
-  if (spec.extraArgs !== undefined) options.extraArgs = spec.extraArgs;
-  if (canUseTool !== undefined) options.canUseTool = canUseTool;
-  return options;
-}
 
 /** 先檢查工作目錄，避免 SDK 將 cwd 的 ENOENT 誤報為執行檔無法啟動。 */
 export function validateWorkingDirectory(cwd: unknown): void {

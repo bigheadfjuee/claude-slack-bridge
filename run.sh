@@ -1,1 +1,1 @@
-node --env-file=.env dist/index.js
+node --env-file=.env --disable-warning=CLAUDE_SDK_CAN_USE_TOOL_SHADOWED dist/index.js

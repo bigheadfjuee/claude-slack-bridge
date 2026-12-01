@@ -17,8 +17,8 @@
     "test:watch": "vitest",
     "lint": "biome check src/ tests/",
     "lint:fix": "biome check --fix src/ tests/",
-    "start": "node dist/index.js",
-    "dev": "node --experimental-strip-types src/index.ts"
+    "start": "node --disable-warning=CLAUDE_SDK_CAN_USE_TOOL_SHADOWED dist/index.js",
+    "dev": "node --disable-warning=CLAUDE_SDK_CAN_USE_TOOL_SHADOWED --experimental-strip-types src/index.ts"
   },
   "keywords": [
     "claude",
@@ -34,7 +34,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.11.0"
   },
   "packageManager": "pnpm@10.28.1",
   "files": [
